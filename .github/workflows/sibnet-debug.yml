@@ -1,0 +1,127 @@
+name: Build SibNet Debug APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      NDK_VERSION: '30.0.16248370'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools" "ndk;${NDK_VERSION}"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Apply SIB NET branding
+        run: |
+          python3 -m pip install --user pillow
+          python3 - <<'PY'
+          import pathlib
+          import re
+
+          app = pathlib.Path("V2rayNG/app")
+          gradle = app / "build.gradle.kts"
+          if not gradle.exists():
+              raise SystemExit(f"Missing Gradle file: {gradle}")
+
+          source = gradle.read_text(encoding="utf-8")
+          updated, count = re.subn(
+              r'applicationId\s*=\s*"[^"]+"',
+              'applicationId = "com.sibnet.vpn"',
+              source,
+              count=1
+          )
+          if count == 0:
+              print("WARNING: applicationId declaration not found; keeping original ID")
+          else:
+              gradle.write_text(updated, encoding="utf-8")
+
+          for strings in (app / "src/main/res").glob("values*/strings.xml"):
+              content = strings.read_text(encoding="utf-8")
+              content = re.sub(
+                  r'(<string name="app_name"[^>]*>).*?(</string>)',
+                  lambda m: m.group(1) + "سیب نت" + m.group(2),
+                  content,
+                  count=1
+              )
+              strings.write_text(content, encoding="utf-8")
+
+          logo = pathlib.Path("logo.png")
+          if logo.exists():
+              from PIL import Image
+              image = Image.open(logo).convert("RGBA")
+              w, h = image.size
+              icon = image.crop((
+                  int(w * 0.205), int(h * 0.056),
+                  int(w * 0.795), int(h * 0.646)
+              ))
+              res = app / "src/main/res"
+              for target in res.glob("mipmap*/ic_launcher*.png"):
+                  size = Image.open(target).size
+                  icon.resize(size, Image.Resampling.LANCZOS).save(target)
+              print("Applied logo.png to PNG launcher icons")
+          else:
+              print("logo.png not found; using the original launcher icon")
+          PY
+
+      - name: Build HEV tunnel library
+        run: |
+          set -euxo pipefail
+          bash compile-hevtun.sh
+          mkdir -p V2rayNG/app/libs
+          cp -r libs/. V2rayNG/app/libs/
+
+      - name: Verify Xray submodule tag
+        run: |
+          set -euo pipefail
+          cd AndroidLibXrayLite
+          TAG="$(git describe --tags --exact-match 2>/dev/null)" || {
+            echo "::error::AndroidLibXrayLite is not checked out at an exact release tag."
+            exit 1
+          }
+          echo "XRAY_TAG=${TAG}" >> "$GITHUB_ENV"
+
+      - name: Download Xray core
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/2dust/AndroidLibXrayLite/releases/download/${XRAY_TAG}/libv2ray.aar" \
+            --output V2rayNG/app/libs/libv2ray.aar
+          test -s V2rayNG/app/libs/libv2ray.aar
+
+      - name: Build Debug APK
+        run: |
+          set -euo pipefail
+          cd V2rayNG
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod +x gradlew
+          ./gradlew --no-daemon assemblePlaystoreDebug -PNDK_VERSION="${NDK_VERSION}"
+
+      - name: Upload SIB NET Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIB-NET-debug-APK
+          path: V2rayNG/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
