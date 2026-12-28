@@ -1,4 +1,4 @@
-name: Build APK
+name: Build SibNet APK
 
 on:
   workflow_dispatch:
