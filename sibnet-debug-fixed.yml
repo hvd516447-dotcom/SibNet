@@ -1,0 +1,110 @@
+name: Build SibNet Debug APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned-installable debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK
+        run: |
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;30.0.16248370"
+
+      - name: Apply SIB NET branding
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user pillow
+          python3 - <<'PY'
+          import pathlib, re
+          gradle = pathlib.Path("V2rayNG/app/build.gradle.kts")
+          if not gradle.exists():
+              raise SystemExit("V2rayNG/app/build.gradle.kts not found")
+          text = gradle.read_text(encoding="utf-8")
+          text, count = re.subn(
+              r'applicationId\s*=\s*"[^"]+"',
+              'applicationId = "com.sibnet.vpn"',
+              text,
+              count=1
+          )
+          if count:
+              gradle.write_text(text, encoding="utf-8")
+          else:
+              print("WARNING: applicationId not found; keeping repository package id")
+
+          # Apply the supplied logo only when logo.png exists in the repository.
+          logo_path = pathlib.Path("logo.png")
+          if logo_path.exists():
+              from PIL import Image
+              logo = Image.open(logo_path).convert("RGBA")
+              w, h = logo.size
+              icon = logo.crop((int(w*.205), int(h*.056), int(w*.795), int(h*.646)))
+              res = pathlib.Path("V2rayNG/app/src/main/res")
+              for f in res.glob("mipmap*/ic_launcher*.png"):
+                  size = Image.open(f).size
+                  icon.resize(size, Image.Resampling.LANCZOS).save(f)
+          else:
+              print("logo.png not found; building with the project's default icon")
+
+          for f in pathlib.Path("V2rayNG/app/src/main/res").glob("values*/strings.xml"):
+              s = f.read_text(encoding="utf-8")
+              s = re.sub(
+                  r'(<string name="app_name"[^>]*>).*?(</string>)',
+                  lambda m: m.group(1) + "سیب نت" + m.group(2),
+                  s
+              )
+              f.write_text(s, encoding="utf-8")
+          PY
+
+      - name: Build HEV tunnel libraries
+        run: |
+          set -euo pipefail
+          export NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          bash compile-hevtun.sh
+          mkdir -p V2rayNG/app/libs
+          cp -r libs/. V2rayNG/app/libs/
+
+      - name: Download Xray core library
+        run: |
+          set -euo pipefail
+          TAG="$(git -C AndroidLibXrayLite describe --tags --abbrev=0)"
+          curl --fail --location --retry 3 \
+            "https://github.com/2dust/AndroidLibXrayLite/releases/download/${TAG}/libv2ray.aar" \
+            --output V2rayNG/app/libs/libv2ray.aar
+          test -s V2rayNG/app/libs/libv2ray.aar
+
+      - name: Build debug APK (no release keystore required)
+        run: |
+          set -euo pipefail
+          cd V2rayNG
+          chmod +x gradlew
+          ./gradlew --no-daemon assemblePlaystoreDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIB-NET-debug-APK
+          path: V2rayNG/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
