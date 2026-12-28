@@ -26,162 +26,36 @@ jobs:
           python3 - <<'PY'
           import re, pathlib
           from PIL import Image
-          import base64, io
-          DATA = """
-          /9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBAUEBAYFBQUGBgYHCQ4JCQgICRINDQoOFRIWFhUS
-          FBQXGiEcFxgfGRQUHScdHyIjJSUlFhwpLCgkKyEkJST/2wBDAQYGBgkICREJCREkGBQYJCQkJCQk
-          JCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCT/wAARCADAAMADASIA
-          AhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQA
-          AAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3
-          ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWm
-          p6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEA
-          AwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSEx
-          BhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElK
-          U1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3
-          uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD5dC9q
-          nSKOKMS3BZUIO0Acufb/ABpsskVuCow8noPuj6+tVJJXmbdIxY9OaQiS5unuSAQFRfuovQf4n3qG
-          kpQKYxQKMUUtIAoopRQAopaSigBaKSkzQA7NGabmnIjSOERSzMQAAMknsBQIUc1KsfGTwPevSPD/
-          AMF7lIEv/F96dFgYApZqm+8m9tnSP/gXP+zXd2J8J+CnhTRNGsproD/j5uB58pbthm4H0UDJrixG
-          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
-          KRKVz//Z
-          """
-          icon = Image.open(io.BytesIO(base64.b64decode(DATA))).convert('RGB')
+          from PIL import ImageDraw, ImageFilter
+          N = 1024
+          def bez(p, n=120):
+              return [tuple((1-t)**3*p[0][k]+3*(1-t)**2*t*p[1][k]+3*(1-t)*t*t*p[2][k]+t**3*p[3][k] for k in (0,1)) for t in (i/n for i in range(n+1))]
+          def apple():
+              return (bez([(512,300),(640,210),(880,250),(870,510)]) + bez([(870,510),(865,720),(720,920),(610,900)])
+                    + bez([(610,900),(560,890),(550,870),(512,870)]) + bez([(512,870),(474,870),(464,890),(414,900)])
+                    + bez([(414,900),(304,920),(159,720),(154,510)]) + bez([(154,510),(144,250),(384,210),(512,300)]))
+          leaf = bez([(525,270),(520,130),(640,80),(750,95)]) + bez([(750,95),(730,210),(650,280),(525,270)])
+          ess = bez([(650,450),(560,370),(370,400),(390,500)]) + bez([(390,500),(410,610),(640,560),(640,680)]) + bez([(640,680),(640,790),(450,810),(360,720)])
+          def shape(color):
+              im = Image.new('RGBA', (N, N)); d = ImageDraw.Draw(im)
+              d.polygon(apple(), fill=color); d.polygon(leaf, fill=color)
+              return im
+          def letter(im, color):
+              d = ImageDraw.Draw(im)
+              for x, y in ess:
+                  d.ellipse((x-42, y-42, x+42, y+42), fill=color)
+          icon = Image.new('RGBA', (N, N), (5, 12, 5, 255))
+          icon.alpha_composite(shape((57, 255, 20, 255)).filter(ImageFilter.GaussianBlur(40)))
+          grad = Image.new('RGBA', (N, N))
+          g = ImageDraw.Draw(grad)
+          for y in range(N):
+              g.line((0, y, N, y), fill=(int(90-80*y/N), int(255-150*y/N), int(40-30*y/N), 255))
+          icon.paste(grad, (0, 0), shape((255, 255, 255, 255)))
+          letter(icon, (255, 255, 255, 255))
+          icon = icon.convert('RGB')
+          white = shape((255, 255, 255, 255)); letter(white, (0, 0, 0, 0))
+          for f in pathlib.Path('V2rayNG/app/src/main/res').glob('drawable*/ic_stat_name*.png'):
+              white.resize(Image.open(f).size, Image.LANCZOS).save(f)
           res = pathlib.Path('V2rayNG/app/src/main/res')
           (res/'drawable-nodpi').mkdir(exist_ok=True)
           icon.save(res/'drawable-nodpi/sib_logo.png')
@@ -193,7 +67,7 @@ jobs:
               f.unlink()
           for f in res.glob('values*/strings.xml'):
               t = f.read_text(encoding='utf-8')
-              t = re.sub(r'(<string name="app_name"[^>]*>).*?(</string>)', r'\1سیب نت\2', t)
+              t = re.sub(r'(<string name="app_name"[^>]*>).*?(</string>)', r'\1SibNet\2', t)
               f.write_text(t, encoding='utf-8')
           g = pathlib.Path('V2rayNG/app/build.gradle.kts')
           g.write_text(g.read_text().replace('applicationId = "com.v2ray.ang"', 'applicationId = "com.sibnet.vpn"'))
@@ -289,7 +163,7 @@ jobs:
                   verticalArrangement = Arrangement.spacedBy(12.dp)
               ) {
                   Image(painterResource(R.drawable.sib_logo), null, Modifier.size(130.dp).clip(RoundedCornerShape(28.dp)))
-                  Text("SIB • NET", color = Neon, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                  Text("SibNet", color = Neon, fontSize = 34.sp, fontWeight = FontWeight.Black)
 
                   Column(Modifier.fillMaxWidth().panel().clickable { onAction(MainAction.TestCurrentServer) }.padding(16.dp)) {
                       Text(status, color = Color.White, fontSize = 17.sp)
@@ -371,6 +245,45 @@ jobs:
           m.write_text(t.replace(mark, add + mark, 1), encoding='utf-8')
           PY
 
+      - name: SibNet everywhere
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          root = pathlib.Path('V2rayNG/app')
+          src = root/'src/main/java/com/v2ray/ang'
+          def edit(p, old, new):
+              t = p.read_text(encoding='utf-8')
+              assert old in t, (p.name, old)
+              p.write_text(t.replace(old, new), encoding='utf-8')
+          theme = src/'ui/mobile/compose/Theme.kt'
+          t = theme.read_text(encoding='utf-8')
+          neon, black, panel = 'Color(0xFF39FF14)', 'Color(0xFF050805)', 'Color(0xFF101810)'
+          sib = dict(primary=neon, onPrimary='Color.Black', primaryContainer='Color(0xFF14500A)',
+              secondary=neon, onSecondary='Color.Black', secondaryContainer='Color(0xFF123D0A)',
+              tertiary=neon, background=black, surface=black, surfaceVariant=panel, surfaceTint=neon,
+              surfaceContainerLowest=black, surfaceContainerLow=panel, surfaceContainer=panel,
+              surfaceContainerHigh='Color(0xFF162216)', surfaceContainerHighest='Color(0xFF1D2C1D)',
+              outline='Color(0xFF3E6B36)', outlineVariant='Color(0xFF243524)')
+          add = 'private val SibColor = DarkColor.copy(%s)\n\n// Semantic Colors' % ', '.join('%s = %s' % kv for kv in sib.items())
+          t = t.replace('// Semantic Colors', add, 1)
+          t = re.sub(r'val colorScheme = when \{.*?\n    \}\n', 'val colorScheme = SibColor\n', t, flags=re.S)
+          t = t.replace('darkTheme: Boolean = resolveDarkTheme(),', 'darkTheme: Boolean = true,')
+          t = t.replace('0xFFf97910', '0xFF2ECC0F')
+          if 'import androidx.compose.ui.graphics.Color\n' not in t:
+              t = t.replace('import ', 'import androidx.compose.ui.graphics.Color\nimport ', 1)
+          theme.write_text(t, encoding='utf-8')
+          for f in (root/'src/main/res').glob('values*/strings.xml'):
+              x = f.read_text(encoding='utf-8')
+              x = re.sub(r'(?i)v2rayng', 'SibNet', x) if '://' not in x else re.sub(r'(?<![/\w])v2rayNG(?![/\w])', 'SibNet', x)
+              f.write_text(x, encoding='utf-8')
+          drawer = src/'ui/mobile/main/component/MainDrawer.kt'
+          d = drawer.read_text(encoding='utf-8')
+          d = re.sub(r'\n[ \t]+MainDestination\.(Promotion|CheckUpdate),?', '', d)
+          drawer.write_text(d, encoding='utf-8')
+          edit(src/'AppConfig.kt', '"$GITHUB_URL/2dust/v2rayNG"', '"$GITHUB_URL/hvd516447-dotcom/SibNet"')
+          g = root/'build.gradle.kts'
+          g.write_text(g.read_text().replace('v2rayNG_', 'SibNet_'))
+          PY
       - name: Build tunnel library
         run: |
           export NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
