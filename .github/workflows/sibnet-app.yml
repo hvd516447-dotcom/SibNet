@@ -2,8 +2,8 @@ name: Build SibNet APK
 on: workflow_dispatch
 
 env:
-  CHANNEL_ID: ''  VPN_sibnet
-  SUPPORT_ID: ''   sibnet_support_bot
+  CHANNEL_ID: 'VPN_sibnet'   # آیدی کانال بدون @
+  SUPPORT_ID: 'sibnet_support_bot'   # آیدی ربات یا پشتیبانی بدون @
 
 jobs:
   build:
