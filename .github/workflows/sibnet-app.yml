@@ -85,6 +85,9 @@ jobs:
           import android.widget.Toast
           import androidx.compose.foundation.*
           import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import com.v2ray.ang.handler.MmkvManager
           import androidx.compose.foundation.shape.RoundedCornerShape
           import androidx.compose.material3.*
           import androidx.compose.runtime.*
@@ -122,6 +125,13 @@ jobs:
               onServers: () -> Unit,
           ) {
               val context = LocalContext.current
+              var about by remember { mutableStateOf(false) }
+              if (about) AlertDialog(
+                  onDismissRequest = { about = false },
+                  confirmButton = { TextButton({ about = false }) { Text("باشه", color = Neon) } },
+                  title = { Text("SibNet") },
+                  text = { Text("کانال: @$CHANNEL\nپشتیبانی: @$SUPPORT\n\nبر پایه‌ی v2rayNG و Xray (مجوز GPL-3.0)\nسورس: github.com/hvd516447-dotcom/SibNet") }
+              )
               var start by rememberSaveable { mutableStateOf(0L) }
               var rx0 by rememberSaveable { mutableStateOf(0L) }
               var tx0 by rememberSaveable { mutableStateOf(0L) }
@@ -172,10 +182,11 @@ jobs:
 
                   Button(
                       onClick = { onAction(MainAction.ToggleService) },
-                      modifier = Modifier.fillMaxWidth().height(68.dp),
+                      modifier = Modifier.size(180.dp),
+                      shape = RoundedCornerShape(90.dp),
                       colors = ButtonDefaults.buttonColors(containerColor = if (isRunning) Color(0xFF1C7A0C) else Color(0xFF0C2A08)),
-                      border = BorderStroke(3.dp, Neon)
-                  ) { Text(if (isRunning) "■  قطع اتصال" else "▶  اتصال", color = Color.White, fontSize = 22.sp) }
+                      border = BorderStroke(5.dp, Neon)
+                  ) { Text(if (isRunning) "قطع" else "اتصال", color = Color.White, fontSize = 28.sp) }
 
                   Row(Modifier.fillMaxWidth().panel().padding(14.dp)) {
                       Stat("دانلود", "%.1f MB".format(down / 1048576.0))
@@ -196,8 +207,72 @@ jobs:
                   Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                       Tile("پشتیبانی و خرید", R.drawable.ic_promotion_24dp) { open(SUPPORT) }
                       Tile("تنظیمات و زبان", R.drawable.ic_settings_24dp) { onNavigate(MainDestination.Settings) }
-                      Tile("درباره", R.drawable.ic_about_24dp) { onNavigate(MainDestination.About) }
+                      Tile("درباره", R.drawable.ic_about_24dp) { about = true }
                   }
+              }
+          }
+
+          @Composable
+          fun SibServers(selected: String?, onAction: (MainAction) -> Unit, onBack: () -> Unit) {
+              val list by produceState(emptyList<Triple<String, String, Long>>()) {
+                  while (true) {
+                      value = MmkvManager.decodeAllServerList().mapNotNull { id ->
+                          MmkvManager.decodeServerConfig(id)?.let {
+                              Triple(id, it.remarks, MmkvManager.decodeServerAffiliationInfo(id)?.testDelayMillis ?: 0L)
+                          }
+                      }
+                      delay(1000)
+                  }
+              }
+              var link by rememberSaveable { mutableStateOf("") }
+              Column(
+                  Modifier.fillMaxSize().background(Color(0xFF050805)).safeDrawingPadding().padding(16.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                      TextButton(onClick = onBack) { Text("بازگشت", color = Neon) }
+                      Text("سرورهای SibNet", color = Color.White, fontSize = 20.sp)
+                  }
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      SibButton("افزودن از کلیپ‌بورد") { onAction(MainAction.ImportClipboard) }
+                      SibButton("اسکن QR") { onAction(MainAction.ImportQRcode) }
+                  }
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      SibButton("تست پینگ همه") { onAction(MainAction.TestRealAllServers) }
+                      SibButton("ایمپورت فایل") { onAction(MainAction.ImportConfigLocal) }
+                  }
+                  OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("لینک ساب") })
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      SibButton("افزودن ساب") {
+                          if (link.isNotBlank()) { onAction(MainAction.ImportBatchConfig(link.trim())); link = "" }
+                      }
+                      SibButton("آپدیت ساب") { onAction(MainAction.UpdateSubscriptions) }
+                  }
+                  if (list.isEmpty()) Text("کانفیگت رو کپی کن و «افزودن از کلیپ‌بورد» رو بزن", color = Color.Gray)
+                  LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                      items(list, key = { it.first }) { (id, name, ping) ->
+                          Row(
+                              Modifier.fillMaxWidth().panel()
+                                  .border(2.dp, if (id == selected) Neon else Color.Transparent, RoundedCornerShape(20.dp))
+                                  .clickable { onAction(MainAction.SelectServer(id)) }.padding(14.dp),
+                              verticalAlignment = Alignment.CenterVertically
+                          ) {
+                              Column(Modifier.weight(1f)) {
+                                  Text(name, color = Color.White, maxLines = 1)
+                                  Text(if (ping > 0) "$ping ms" else if (ping < 0) "قطع" else "—",
+                                      color = if (ping > 0) Neon else Color.Gray, fontSize = 12.sp)
+                              }
+                              TextButton(onClick = { onAction(MainAction.RemoveServer(id)) }) { Text("حذف", color = Color.Red) }
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun RowScope.SibButton(label: String, onClick: () -> Unit) {
+              OutlinedButton(onClick, Modifier.weight(1f), border = BorderStroke(1.dp, Neon)) {
+                  Text(label, color = Neon, fontSize = 12.sp)
               }
           }
 
@@ -237,9 +312,11 @@ jobs:
               if (showHome) {
                   val name = selectedGuid?.let { com.v2ray.ang.handler.MmkvManager.decodeServerConfig(it)?.remarks }
                   SibHome(isRunning, displayText, name ?: "کانفیگی انتخاب نشده", onAction, onNavigate) { showHome = false }
-                  return
+              } else {
+                  androidx.activity.compose.BackHandler { showHome = true }
+                  SibServers(selectedGuid, onAction) { showHome = true }
               }
-              androidx.activity.compose.BackHandler { showHome = true }
+              if (isRunning || !isRunning) return
 
           """
           m.write_text(t.replace(mark, add + mark, 1), encoding='utf-8')
