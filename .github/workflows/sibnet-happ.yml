@@ -1,0 +1,305 @@
+name: SibNet Happ
+on: workflow_dispatch
+
+env:
+  CHANNEL_ID: 'VPN_sibnet'   # آیدی کانال بدون @
+  SUPPORT_ID: 'sibnet_support_bot'   # آیدی ربات یا پشتیبانی بدون @
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and NDK
+        run: sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "ndk;30.0.16248370"
+      - name: Apply SibNet brand
+        run: |
+          pip install pillow
+          python3 - <<'PY'
+          import re, pathlib
+          from PIL import Image
+          from PIL import ImageDraw, ImageFilter
+          N = 1024
+          def bez(p, n=120):
+              return [tuple((1-t)**3*p[0][k]+3*(1-t)**2*t*p[1][k]+3*(1-t)*t*t*p[2][k]+t**3*p[3][k] for k in (0,1)) for t in (i/n for i in range(n+1))]
+          def apple():
+              return (bez([(512,300),(640,210),(880,250),(870,510)]) + bez([(870,510),(865,720),(720,920),(610,900)])
+                    + bez([(610,900),(560,890),(550,870),(512,870)]) + bez([(512,870),(474,870),(464,890),(414,900)])
+                    + bez([(414,900),(304,920),(159,720),(154,510)]) + bez([(154,510),(144,250),(384,210),(512,300)]))
+          leaf = bez([(525,270),(520,130),(640,80),(750,95)]) + bez([(750,95),(730,210),(650,280),(525,270)])
+          ess = bez([(650,450),(560,370),(370,400),(390,500)]) + bez([(390,500),(410,610),(640,560),(640,680)]) + bez([(640,680),(640,790),(450,810),(360,720)])
+          def shape(color):
+              im = Image.new('RGBA', (N, N)); d = ImageDraw.Draw(im)
+              d.polygon(apple(), fill=color); d.polygon(leaf, fill=color)
+              return im
+          def letter(im, color):
+              d = ImageDraw.Draw(im)
+              for x, y in ess:
+                  d.ellipse((x-42, y-42, x+42, y+42), fill=color)
+          icon = Image.new('RGBA', (N, N), (5, 12, 5, 255))
+          icon.alpha_composite(shape((57, 255, 20, 255)).filter(ImageFilter.GaussianBlur(40)))
+          grad = Image.new('RGBA', (N, N))
+          g = ImageDraw.Draw(grad)
+          for y in range(N):
+              g.line((0, y, N, y), fill=(int(90-80*y/N), int(255-150*y/N), int(40-30*y/N), 255))
+          icon.paste(grad, (0, 0), shape((255, 255, 255, 255)))
+          letter(icon, (255, 255, 255, 255))
+          icon = icon.convert('RGB')
+          white = shape((255, 255, 255, 255)); letter(white, (0, 0, 0, 0))
+          for f in pathlib.Path('V2rayNG/app/src/main/res').glob('drawable*/ic_stat_name*.png'):
+              white.resize(Image.open(f).size, Image.LANCZOS).save(f)
+          res = pathlib.Path('V2rayNG/app/src/main/res')
+          (res/'drawable-nodpi').mkdir(exist_ok=True)
+          icon.save(res/'drawable-nodpi/sib_logo.png')
+          for f in res.glob('mipmap*/ic_launcher*'):
+              if f.suffix in ('.png', '.webp'):
+                  size = Image.open(f).size
+                  icon.resize(size, Image.LANCZOS).save(f)
+          for f in res.glob('mipmap-anydpi*/ic_launcher*.xml'):
+              f.unlink()
+          for f in res.glob('values*/strings.xml'):
+              t = f.read_text(encoding='utf-8')
+              t = re.sub(r'(<string name="app_name"[^>]*>).*?(</string>)', r'\1SibNet\2', t)
+              f.write_text(t, encoding='utf-8')
+          g = pathlib.Path('V2rayNG/app/build.gradle.kts')
+          g.write_text(g.read_text().replace('applicationId = "com.v2ray.ang"', 'applicationId = "com.sibnet.vpn"'))
+          PY
+      - name: Apply SibNet home
+        run: |
+          cat > V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component/SibHome.kt <<'KT'
+          package com.v2ray.ang.ui.mobile.main.component
+
+          import android.content.Intent
+          import android.net.TrafficStats
+          import android.net.Uri
+          import android.os.Process
+          import android.os.SystemClock
+          import android.widget.Toast
+          import androidx.compose.foundation.*
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import com.v2ray.ang.handler.MmkvManager
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.runtime.saveable.rememberSaveable
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.res.painterResource
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextAlign
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import com.v2ray.ang.R
+          import com.v2ray.ang.ui.mobile.main.MainAction
+          import kotlinx.coroutines.delay
+
+          private const val CHANNEL = "__CHANNEL__"
+          private const val SUPPORT = "__SUPPORT__"
+          private val Neon = Color(0xFF39FF14)
+          private val Panel = Color(0xFF101410)
+
+          private fun Modifier.panel() = clip(RoundedCornerShape(20.dp)).background(Panel)
+              .border(1.dp, Color(0xFF263026), RoundedCornerShape(20.dp))
+
+          @Composable
+          fun SibHome(
+              isRunning: Boolean,
+              status: String,
+              selected: String?,
+              onAction: (MainAction) -> Unit,
+              onNavigate: (MainDestination) -> Unit,
+          ) {
+              val context = LocalContext.current
+              var menu by remember { mutableStateOf(false) }
+              var subDialog by remember { mutableStateOf(false) }
+              var link by rememberSaveable { mutableStateOf("") }
+              val list by produceState(emptyList<Triple<String, String, Long>>()) {
+                  while (true) {
+                      value = MmkvManager.decodeAllServerList().mapNotNull { id ->
+                          MmkvManager.decodeServerConfig(id)?.let {
+                              Triple(id, it.remarks, MmkvManager.decodeServerAffiliationInfo(id)?.testDelayMillis ?: 0L)
+                          }
+                      }
+                      delay(1000)
+                  }
+              }
+              fun open(id: String) {
+                  runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/$id"))) }
+              }
+              if (subDialog) AlertDialog(
+                  onDismissRequest = { subDialog = false },
+                  title = { Text("افزودن لینک ساب") },
+                  text = { OutlinedTextField(link, { link = it }, singleLine = true) },
+                  confirmButton = {
+                      TextButton({
+                          if (link.isNotBlank()) onAction(MainAction.ImportBatchConfig(link.trim()))
+                          link = ""; subDialog = false
+                      }) { Text("افزودن", color = Neon) }
+                  }
+              )
+              Column(
+                  Modifier.fillMaxSize().background(Color(0xFF050805)).safeDrawingPadding().padding(horizontal = 16.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                      Image(painterResource(R.drawable.sib_logo), null, Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)))
+                      Text("  SibNet", Modifier.weight(1f), color = Neon, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                      TopIcon(R.drawable.ic_promotion_24dp) { open(CHANNEL) }
+                      TopIcon(R.drawable.ic_settings_24dp) { onNavigate(MainDestination.Settings) }
+                      Box {
+                          TextButton({ menu = true }) { Text("+", color = Neon, fontSize = 28.sp) }
+                          DropdownMenu(menu, { menu = false }) {
+                              MenuRow("افزودن از کلیپ‌بورد") { menu = false; onAction(MainAction.ImportClipboard) }
+                              MenuRow("اسکن QR") { menu = false; onAction(MainAction.ImportQRcode) }
+                              MenuRow("ایمپورت فایل") { menu = false; onAction(MainAction.ImportConfigLocal) }
+                              MenuRow("لینک ساب") { menu = false; subDialog = true }
+                              MenuRow("مدیریت ساب‌ها") { menu = false; onNavigate(MainDestination.Subscriptions) }
+                              MenuRow("درباره") { menu = false; onNavigate(MainDestination.About) }
+                          }
+                      }
+                  }
+                  Button(
+                      onClick = { onAction(MainAction.ToggleService) },
+                      modifier = Modifier.size(150.dp),
+                      shape = RoundedCornerShape(75.dp),
+                      colors = ButtonDefaults.buttonColors(containerColor = if (isRunning) Color(0xFF1C7A0C) else Color(0xFF0C2A08)),
+                      border = BorderStroke(5.dp, Neon)
+                  ) { Text(if (isRunning) "قطع" else "اتصال", color = Color.White, fontSize = 26.sp) }
+                  Text(status, Modifier.clickable { onAction(MainAction.TestCurrentServer) }, color = Color.LightGray, fontSize = 13.sp)
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                      SibButton("آپدیت ساب") { onAction(MainAction.UpdateSubscriptions) }
+                      SibButton("تست پینگ") { onAction(MainAction.TestRealAllServers) }
+                      SibButton("پشتیبانی") { open(SUPPORT) }
+                  }
+                  if (list.isEmpty()) Text("با دکمه‌ی + کانفیگ اضافه کن", color = Color.Gray)
+                  LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                      items(list, key = { it.first }) { (id, name, ping) ->
+                          Row(
+                              Modifier.fillMaxWidth().panel()
+                                  .border(2.dp, if (id == selected) Neon else Color.Transparent, RoundedCornerShape(20.dp))
+                                  .clickable { onAction(MainAction.SelectServer(id)) }.padding(start = 16.dp, end = 4.dp),
+                              verticalAlignment = Alignment.CenterVertically
+                          ) {
+                              Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                                  Text(name, color = Color.White, maxLines = 1)
+                                  Text(if (ping > 0) "$ping ms" else if (ping < 0) "بدون پاسخ" else "—",
+                                      color = if (ping > 0) Neon else Color.Gray, fontSize = 12.sp)
+                              }
+                              TextButton({ onAction(MainAction.RemoveServer(id)) }) { Text("حذف", color = Color.Red) }
+                          }
+                      }
+                  }
+              }
+          }
+
+          @Composable
+          private fun TopIcon(icon: Int, onClick: () -> Unit) {
+              IconButton(onClick) { Icon(painterResource(icon), null, tint = Neon) }
+          }
+
+          @Composable
+          private fun MenuRow(label: String, onClick: () -> Unit) {
+              DropdownMenuItem(text = { Text(label) }, onClick = onClick)
+          }
+
+          @Composable
+          private fun RowScope.SibButton(label: String, onClick: () -> Unit) {
+              OutlinedButton(onClick, Modifier.weight(1f), border = BorderStroke(1.dp, Neon)) {
+                  Text(label, color = Neon, fontSize = 12.sp, maxLines = 1)
+              }
+          }
+          KT
+          python3 - <<'PY'
+          import os, pathlib, re
+          d = pathlib.Path('V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/main/component')
+          h = d/'SibHome.kt'
+          t = h.read_text(encoding='utf-8')
+          for k in ('CHANNEL', 'SUPPORT'):
+              t = t.replace('__%s__' % k, re.sub(r'[^A-Za-z0-9_]', '', os.environ.get(k + '_ID', '')))
+          h.write_text(t, encoding='utf-8')
+          m = d/'MainScreen.kt'
+          t = m.read_text(encoding='utf-8')
+          mark = '    ModalNavigationDrawer('
+          assert mark in t
+          add = """    var showHome by rememberSaveable { mutableStateOf(true) }
+              if (showHome) SibHome(isRunning, displayText, selectedGuid, onAction, onNavigate)
+              if (showHome || !showHome) return
+
+          """
+          m.write_text(t.replace(mark, add + mark, 1), encoding='utf-8')
+          PY
+
+      - name: SibNet everywhere
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          root = pathlib.Path('V2rayNG/app')
+          src = root/'src/main/java/com/v2ray/ang'
+          def edit(p, old, new):
+              t = p.read_text(encoding='utf-8')
+              assert old in t, (p.name, old)
+              p.write_text(t.replace(old, new), encoding='utf-8')
+          theme = src/'ui/mobile/compose/Theme.kt'
+          t = theme.read_text(encoding='utf-8')
+          neon, black, panel = 'Color(0xFF39FF14)', 'Color(0xFF050805)', 'Color(0xFF101810)'
+          sib = dict(primary=neon, onPrimary='Color.Black', primaryContainer='Color(0xFF14500A)',
+              secondary=neon, onSecondary='Color.Black', secondaryContainer='Color(0xFF123D0A)',
+              tertiary=neon, background=black, surface=black, surfaceVariant=panel, surfaceTint=neon,
+              surfaceContainerLowest=black, surfaceContainerLow=panel, surfaceContainer=panel,
+              surfaceContainerHigh='Color(0xFF162216)', surfaceContainerHighest='Color(0xFF1D2C1D)',
+              outline='Color(0xFF3E6B36)', outlineVariant='Color(0xFF243524)')
+          add = 'private val SibColor = DarkColor.copy(%s)\n\n// Semantic Colors' % ', '.join('%s = %s' % kv for kv in sib.items())
+          t = t.replace('// Semantic Colors', add, 1)
+          t = re.sub(r'val colorScheme = when \{.*?\n    \}\n', 'val colorScheme = SibColor\n', t, flags=re.S)
+          t = t.replace('darkTheme: Boolean = resolveDarkTheme(),', 'darkTheme: Boolean = true,')
+          t = t.replace('0xFFf97910', '0xFF2ECC0F')
+          if 'import androidx.compose.ui.graphics.Color\n' not in t:
+              t = t.replace('import ', 'import androidx.compose.ui.graphics.Color\nimport ', 1)
+          theme.write_text(t, encoding='utf-8')
+          for f in (root/'src/main/res').glob('values*/strings.xml'):
+              x = f.read_text(encoding='utf-8')
+              x = re.sub(r'(?i)v2rayng', 'SibNet', x) if '://' not in x else re.sub(r'(?<![/\w])v2rayNG(?![/\w])', 'SibNet', x)
+              f.write_text(x, encoding='utf-8')
+          drawer = src/'ui/mobile/main/component/MainDrawer.kt'
+          d = drawer.read_text(encoding='utf-8')
+          d = re.sub(r'\n[ \t]+MainDestination\.(Promotion|CheckUpdate),?', '', d)
+          drawer.write_text(d, encoding='utf-8')
+          edit(src/'AppConfig.kt', '"$GITHUB_URL/2dust/v2rayNG"', '"$GITHUB_URL/hvd516447-dotcom/SibNet"')
+          g = root/'build.gradle.kts'
+          g.write_text(g.read_text().replace('v2rayNG_', 'SibNet_'))
+          PY
+      - name: Build tunnel library
+        run: |
+          export NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          bash compile-hevtun.sh
+          mkdir -p V2rayNG/app/libs
+          cp -r libs/* V2rayNG/app/libs/
+      - name: Download Xray core
+        run: |
+          TAG=$(git -C AndroidLibXrayLite describe --tags --abbrev=0)
+          curl -fL -o V2rayNG/app/libs/libv2ray.aar \
+            "https://github.com/2dust/AndroidLibXrayLite/releases/download/$TAG/libv2ray.aar"
+      - name: Build APK
+        run: |
+          cd V2rayNG
+          chmod +x gradlew
+          ./gradlew assemblePlaystoreDebug -PNDK_VERSION=30.0.16248370
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SibNet-apk
+          path: V2rayNG/app/build/outputs/apk/playstore/debug/*arm64-v8a.apk
